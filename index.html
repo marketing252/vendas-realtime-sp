@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Vendas em Tempo Real</title>
+  <style>
+    :root { --bg:#0b0c10; --panel:#111319; --muted:#95a3b3; --text:#e6e9ef; --accent:#2a0eff; --ok:#16a34a; --danger:#dc2626; }
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu}
+    .wrap{max-width:1100px;margin:0 auto;padding:24px}
+    .card{background:var(--panel);border:1px solid #1f2230;border-radius:16px;box-shadow:0 6px 30px rgba(0,0,0,.25)}
+    .pad{padding:20px}
+    h1,h2,h3{margin:0 0 8px}
+    .muted{color:var(--muted)}
+    input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid #2a2e3f;background:#0f1117;color:var(--text)}
+    button{cursor:pointer;border:1px solid #394054;background:#141824;color:#fff;padding:10px 14px;border-radius:12px}
+    button.primary{background:var(--accent);border-color:transparent}
+    button.ghost{background:transparent}
+    button:disabled{opacity:.6;cursor:not-allowed}
+    .row{display:grid;gap:10px}
+    .row.cols-2{grid-template-columns:1fr 1fr}
+    .row.cols-3{grid-template-columns:2fr 1fr 1fr}
+    .row.cols-4{grid-template-columns:2fr 1fr 1fr 1fr}
+    .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+    .tag{font-size:12px;padding:3px 8px;border-radius:999px;border:1px solid #2b3150}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid #1f2230}
+    thead th{position:sticky;top:0;background:#141824;text-align:left}
+    .right{text-align:right}
+    .grid{display:grid;gap:16px}
+    @media (min-width:1000px){ .grid.cols-2{grid-template-columns:1fr 1fr} .grid.cols-3{grid-template-columns:1fr 1fr 1fr} }
+    .pill{border:1px solid #2b3150;border-radius:12px;padding:8px 10px;display:inline-flex;gap:8px;align-items:center}
+    .success{color:#22c55e}
+    .danger{color:#ef4444}
+    .mono{font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace}
+  </style>
+  <!-- Supabase JS (UMD) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    // 🔧 SUBSTITUA PELO SEU:
+    window.ENV = {
+      SUPABASE_URL: "https://mzrtvtsigbflqpartrxd.supabase.co",
+      SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im16cnR2dHNpZ2JmbHFwYXJ0cnhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTc3MDc0NzQsImV4cCI6MjA3MzI4MzQ3NH0.Kl0mMtMIyPF93HSuhuMTfGz3ypbYzvyaCPj7Yi4AIzU",
+    };
+  </script>
+</head>
+<body>
+  <div class="wrap">
+    <div id="loginView" class="card" style="display:none;">
+      <div class="pad">
+        <h1>Login – Vendas em Tempo Real</h1>
+        <p class="muted">Use o e-mail e a senha criados no Supabase (Authentication → Users).</p>
+        <form id="loginForm" class="row cols-2" style="margin-top:12px;">
+          <input type="email" name="email" placeholder="email@empresa.com" required />
+          <input type="password" name="password" placeholder="Senha" required />
+          <button class="primary" type="submit">Entrar</button>
+          <button type="button" id="clearBtn" class="ghost">Limpar</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="appView" style="display:none;">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="pad">
+          <div class="top">
+            <div>
+              <h2 id="who"></h2>
+              <div class="muted" id="role"></div>
+            </div>
+            <div class="row cols-2" style="width:320px;">
+              <button id="logoutBtn">Sair</button>
+              <span id="teamTotal" class="pill mono">Total do time: R$ 0,00</span>
+            </div>
+          </div>
+
+          <form id="saleForm" class="row cols-4">
+            <div class="row">
+              <label class="muted">Número do pedido</label>
+              <div class="row cols-2">
+                <input id="orderNumber" class="mono" placeholder="Clique em 'Gerar nº'" readonly />
+                <button type="button" id="genBtn">Gerar nº</button>
+              </div>
+            </div>
+            <div>
+              <label class="muted">Valor</label>
+              <input id="amount" placeholder="ex.: 1500,00" required />
+            </div>
+            <div>
+              <label class="muted">Data/hora (opcional)</label>
+              <input id="when" type="datetime-local" />
+            </div>
+            <div style="align-self:end;">
+              <button class="primary" id="saveBtn" type="submit">Lançar venda</button>
+            </div>
+          </form>
+          <div class="muted" style="margin-top:6px;">Dica: se não informar data/hora, o sistema usa a atual automaticamente.</div>
+        </div>
+      </div>
+
+      <div id="adminArea" class="grid cols-2" style="display:none;">
+        <div class="card">
+          <div class="pad">
+            <div class="top">
+              <h3>Painel do Administrador</h3>
+              <button id="csvBtn">Exportar CSV</button>
+            </div>
+            <div id="adminTotals" class="grid cols-2"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="pad">
+            <h3>Vendas por Vendedor</h3>
+            <div id="sellerTables" class="grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="sellerArea" class="card" style="display:none;">
+        <div class="pad">
+          <h3>Minhas Vendas</h3>
+          <div style="overflow:auto;max-height:430px;border:1px solid #1f2230;border-radius:12px;">
+            <table id="myTable">
+              <thead>
+                <tr>
+                  <th>Nº do pedido</th>
+                  <th class="right">Valor</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const { createClient } = supabase;
+    const sb = createClient(ENV.SUPABASE_URL, ENV.SUPABASE_ANON_KEY);
+
+    let session = null;
+    let profile = null;
+    let sales = [];
+    let salesChannel = null;
+
+    const fmtMoney = (n) =>
+      "R$ " + Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const loginView = document.getElementById("loginView");
+    const appView   = document.getElementById("appView");
+    const whoEl     = document.getElementById("who");
+    const roleEl    = document.getElementById("role");
+    const teamTotalEl = document.getElementById("teamTotal");
+
+    const loginForm = document.getElementById("loginForm");
+    const clearBtn  = document.getElementById("clearBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+
+    const genBtn    = document.getElementById("genBtn");
+    const orderNumberEl = document.getElementById("orderNumber");
+    const amountEl  = document.getElementById("amount");
+    const whenEl    = document.getElementById("when");
+    const saleForm  = document.getElementById("saleForm");
+
+    const adminArea = document.getElementById("adminArea");
+    const sellerArea= document.getElementById("sellerArea");
+    const myTable   = document.querySelector("#myTable tbody");
+    const adminTotals = document.getElementById("adminTotals");
+    const sellerTables = document.getElementById("sellerTables");
+    const csvBtn    = document.getElementById("csvBtn");
+
+    (async function init(){
+      const { data: { session: s } } = await sb.auth.getSession();
+      session = s;
+      updateAuthView();
+      sb.auth.onAuthStateChange((_ev, s) => { session = s; updateAuthView(); });
+    })();
+
+    async function updateAuthView(){
+      const logged = !!session;
+      loginView.style.display = logged ? "none" : "block";
+      appView.style.display   = logged ? "block" : "none";
+      if (!logged) return;
+
+      const { data, error } = await sb
+        .from("profiles")
+        .select("id, name, role")
+        .eq("id", session.user.id)
+        .maybeSingle();
+      if (error) { console.error(error); alert("Erro ao carregar perfil."); return; }
+      profile = data;
+
+      whoEl.textContent = profile?.name || session.user.email;
+      roleEl.textContent = profile?.role === "admin" ? "Admin" : "Vendedor";
+      adminArea.style.display  = profile?.role === "admin" ? "grid" : "none";
+      sellerArea.style.display = profile?.role === "admin" ? "none" : "block";
+
+      await loadSales();
+      subscribeRealtime();
+    }
+
+    async function loadSales(){
+      const { data, error } = await sb
+        .from("sales")
+        .select("id, user_id, order_number, amount, created_at, profiles(name, role)")
+        .order("created_at", { ascending: false });
+      if (error) { console.error(error); return; }
+      sales = data || [];
+      render();
+    }
+
+    function subscribeRealtime(){
+      if (salesChannel) sb.removeChannel(salesChannel);
+      salesChannel = sb.channel("sales-changes");
+      salesChannel.on("postgres_changes",
+        { event: "*", schema: "public", table: "sales" },
+        () => loadSales()
+      );
+      salesChannel.subscribe();
+    }
+
+    function render(){
+      const total = sales.reduce((acc, s) => acc + Number(s.amount||0), 0);
+      teamTotalEl.textContent = `Total do time: ${fmtMoney(total)}`;
+
+      if (profile?.role === "admin") renderAdmin();
+      else renderSeller();
+    }
+
+    function renderSeller(){
+      myTable.innerHTML = "";
+      for (const s of sales){
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td class="mono">${s.order_number}</td><td class="right mono">${fmtMoney(s.amount)}</td>`;
+        myTable.appendChild(tr);
+      }
+    }
+
+    function renderAdmin(){
+      const buckets = new Map();
+      for (const s of sales){
+        const key = s.user_id;
+        const name = (s.profiles && s.profiles.name) ? s.profiles.name : "(Sem nome)";
+        if (!buckets.has(key)) buckets.set(key, { name, items: [], total: 0 });
+        const b = buckets.get(key);
+        b.items.push(s);
+        b.total += Number(s.amount||0);
+      }
+      const groups = Array.from(buckets.values()).sort((a,b)=>b.total-a.total);
+
+      adminTotals.innerHTML = "";
+      for (const g of groups){
+        const div = document.createElement("div");
+        div.className = "card";
+        div.innerHTML = `<div class="pad">
+            <div class="top"><strong>${g.name}</strong><span class="pill mono">${fmtMoney(g.total)}</span></div>
+            <div class="muted">Pedidos: ${g.items.length}</div>
+        </div>`;
+        adminTotals.appendChild(div);
+      }
+
+      sellerTables.innerHTML = "";
+      for (const g of groups){
+        const box = document.createElement("div");
+        box.className = "card";
+        const tblId = Math.random().toString(36).slice(2);
+        box.innerHTML = `
+          <div class="pad">
+            <div class="top"><strong>${g.name}</strong><span class="muted">Subtotal</span><span class="pill mono">${fmtMoney(g.total)}</span></div>
+            <div style="overflow:auto;max-height:300px;border:1px solid #1f2230;border-radius:12px;">
+              <table id="${tblId}">
+                <thead><tr><th>Nº do pedido</th><th class="right">Valor</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        sellerTables.appendChild(box);
+        const tbody = box.querySelector(`#${tblId} tbody`);
+        for (const s of g.items){
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td class="mono">${s.order_number}</td><td class="right mono">${fmtMoney(s.amount)}</td>`;
+          tbody.appendChild(tr);
+        }
+      }
+    }
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(loginForm);
+      const email = String(fd.get("email"));
+      const password = String(fd.get("password"));
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) alert(error.message);
+    });
+
+    clearBtn.addEventListener("click", () => { loginForm.reset(); });
+    logoutBtn.addEventListener("click", async () => { await sb.auth.signOut(); });
+
+    genBtn.addEventListener("click", async () => {
+      genBtn.disabled = true;
+      try {
+        const { data, error } = await sb.rpc("reserve_order_number");
+        if (error) throw error;
+        orderNumberEl.value = String(data);
+      } catch (err) {
+        alert("Erro ao gerar número do pedido."); console.error(err);
+      } finally { genBtn.disabled = false; }
+    });
+
+    saleForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!orderNumberEl.value) return alert("Clique em 'Gerar nº' antes de lançar.");
+      const amt = Number(String(amountEl.value).replace(".", "").replace(",", "."));
+      if (isNaN(amt)) return alert("Valor inválido.");
+
+      const payload = { user_id: session.user.id, order_number: orderNumberEl.value, amount: amt };
+      if (whenEl.value) payload.created_at = new Date(whenEl.value).toISOString();
+
+      document.getElementById("saveBtn").disabled = true;
+      try {
+        const { error } = await sb.from("sales").insert(payload);
+        if (error) throw error;
+        amountEl.value = ""; whenEl.value = ""; orderNumberEl.value = "";
+      } catch (err) {
+        if (String(err.message||"").includes("row level security")) {
+          alert("Permissão negada (RLS). Verifique login e policies.");
+        } else if (String(err.message||"").includes("duplicate key")) {
+          alert("Número de pedido já existe. Gere outro e tente novamente.");
+        } else {
+          alert("Erro ao lançar venda.");
+        }
+        console.error(err);
+      } finally { document.getElementById("saveBtn").disabled = false; }
+    });
+
+    csvBtn.addEventListener("click", () => {
+      const header = ["vendedor","numero_pedido","valor_num","data_iso","data_br"];
+      const rows = sales.map((s) => {
+        const vendedor = s.profiles?.name || "(Sem nome)";
+        const valor = Number(s.amount||0).toFixed(2);
+        const dt = new Date(s.created_at);
+        return [vendedor, s.order_number, valor, dt.toISOString(), dt.toLocaleString("pt-BR")];
+      });
+      const csv = [header.join(";"), ...rows.map(r => r.map(x => `"${String(x).replace(/"/g,'""')}"`).join(";"))].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "vendas_export.csv";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
